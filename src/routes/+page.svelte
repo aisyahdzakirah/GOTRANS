@@ -12,9 +12,15 @@
 
 	let tarif = $state<Record<string, Record<string, number>>>({});
 	let pesanError = $state('');
+	let dimuat = $state(false);
+	let cari = $state('');
 
-	// Urutkan tujuan sesuai abjad
-	let baris = $derived(Object.entries(tarif).sort((a, b) => a[0].localeCompare(b[0])));
+	// Filter sesuai kata yang diketik, lalu urutkan sesuai abjad
+	let baris = $derived(
+		Object.entries(tarif)
+			.filter(([tujuan]) => tujuan.toLowerCase().includes(cari.toLowerCase()))
+			.sort((a, b) => a[0].localeCompare(b[0]))
+	);
 
 	onMount(async () => {
 		const { data, error } = await supabase
@@ -26,7 +32,6 @@
 			return;
 		}
 
-		// Susun jadi: { 'Madiun': { 'Elf': 550000, 'Pickup': 325000 }, ... }
 		const hasil: Record<string, Record<string, number>> = {};
 		for (const t of (data ?? []) as unknown as BarisTarif[]) {
 			const tujuan = t.tujuan.nama;
@@ -34,6 +39,7 @@
 			hasil[tujuan][t.jenis_kendaraan.nama] = t.harga;
 		}
 		tarif = hasil;
+		dimuat = true;
 	});
 
 	const rupiah = (n?: number) => (n ? 'Rp' + n.toLocaleString('id-ID') : '-');
@@ -43,7 +49,10 @@
 <h2>Daftar tarif kendaraan</h2>
 <p>Tarif belum termasuk tol.</p>
 
+<input type="search" placeholder="Cari tujuan, misalnya Madiun" bind:value={cari} />
+
 {#if pesanError}<p>Error: {pesanError}</p>{/if}
+{#if dimuat && baris.length === 0}<p>Tujuan tidak ditemukan.</p>{/if}
 
 <table border="1" cellpadding="6">
 	<thead>
