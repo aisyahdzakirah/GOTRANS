@@ -16,6 +16,7 @@
 	{#if !sesi.siap}
 		<span>Memeriksa login…</span>
 	{:else if sesi.user}
+		<a href={resolve('/pesan')}>Pesan</a>
 		<a href={resolve('/profil')}>Profil</a>
 		<span>Halo, {sesi.user.user_metadata.full_name ?? sesi.user.email}</span>
 		<button onclick={keluar}>Keluar</button>

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { supabase } from '../../lib/supabase';
 	import { sesi } from '../../lib/sesi.svelte';
-    import { resolve } from '$app/paths';
+	import { resolve } from '$app/paths';
 	let nama = $state('');
 	let nim = $state('');
 	let noHp = $state('');
