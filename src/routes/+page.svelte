@@ -15,7 +15,6 @@
 	let dimuat = $state(false);
 	let cari = $state('');
 
-	// Filter sesuai kata yang diketik, lalu urutkan sesuai abjad
 	let baris = $derived(
 		Object.entries(tarif)
 			.filter(([tujuan]) => tujuan.toLowerCase().includes(cari.toLowerCase()))
@@ -45,28 +44,118 @@
 	const rupiah = (n?: number) => (n ? 'Rp' + n.toLocaleString('id-ID') : '-');
 </script>
 
-<h1>GOTRANS</h1>
-<h2>Daftar tarif kendaraan</h2>
-<p>Tarif belum termasuk tol.</p>
+<svelte:head>
+	<title>GOTRANS · Transportasi UNIDA Gontor</title>
+</svelte:head>
 
-<input type="search" placeholder="Cari tujuan, misalnya Madiun" bind:value={cari} />
+<header>
+	<div class="isi">
+		<span class="logo">GOTRANS</span>
+		<span>Transportasi UNIDA Gontor</span>
+	</div>
+</header>
 
-{#if pesanError}<p>Error: {pesanError}</p>{/if}
-{#if dimuat && baris.length === 0}<p>Tujuan tidak ditemukan.</p>{/if}
+<main>
+	<h1>Daftar tarif kendaraan</h1>
+	<p class="ket">Tarif belum termasuk tol. Tanda "-" berarti kendaraan tidak tersedia.</p>
 
-<table border="1" cellpadding="6">
-	<thead>
-		<tr>
-			<th>Tujuan</th>
-			{#each jenis as j (j)}<th>{j}</th>{/each}
-		</tr>
-	</thead>
-	<tbody>
-		{#each baris as [tujuan, harga] (tujuan)}
-			<tr>
-				<td>{tujuan}</td>
-				{#each jenis as j (j)}<td>{rupiah(harga[j])}</td>{/each}
-			</tr>
-		{/each}
-	</tbody>
-</table>
+	<input type="search" placeholder="Cari tujuan, misalnya Madiun" bind:value={cari} />
+
+	{#if pesanError}<p class="error">Error: {pesanError}</p>{/if}
+	{#if dimuat && baris.length === 0}<p class="ket">Tujuan tidak ditemukan.</p>{/if}
+
+	<div class="tabel">
+		<table>
+			<thead>
+				<tr>
+					<th>Tujuan</th>
+					{#each jenis as j (j)}<th>{j}</th>{/each}
+				</tr>
+			</thead>
+			<tbody>
+				{#each baris as [tujuan, harga] (tujuan)}
+					<tr>
+						<td>{tujuan}</td>
+						{#each jenis as j (j)}<td>{rupiah(harga[j])}</td>{/each}
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
+</main>
+
+<style>
+	:global(body) {
+		margin: 0;
+		font-family: system-ui, sans-serif;
+		background: #eef4fb;
+		color: #0f2a4a;
+	}
+	header {
+		background: #0b3d91;
+		color: white;
+	}
+	.isi {
+		max-width: 900px;
+		margin: auto;
+		padding: 0.9rem 1rem;
+		display: flex;
+		gap: 1rem;
+		align-items: center;
+		flex-wrap: wrap;
+	}
+	.logo {
+		font-weight: 800;
+		font-size: 1.3rem;
+		color: #f2b90f;
+	}
+	main {
+		max-width: 900px;
+		margin: auto;
+		padding: 1.5rem 1rem 3rem;
+	}
+	h1 {
+		margin: 0;
+	}
+	.ket {
+		color: #5a6f89;
+	}
+	input {
+		width: 100%;
+		padding: 0.7rem;
+		font-size: 1rem;
+		border: 1px solid #c7d7ea;
+		border-radius: 8px;
+		margin: 0.5rem 0 1rem;
+		box-sizing: border-box;
+	}
+	.error {
+		color: #b3261e;
+	}
+	.tabel {
+		overflow-x: auto;
+		background: white;
+		border: 1px solid #c7d7ea;
+		border-radius: 8px;
+	}
+	table {
+		width: 100%;
+		border-collapse: collapse;
+	}
+	th,
+	td {
+		padding: 0.6rem 0.8rem;
+		text-align: left;
+		white-space: nowrap;
+	}
+	th {
+		background: #0b3d91;
+		color: white;
+	}
+	tbody tr:nth-child(even) {
+		background: #eef4fb;
+	}
+	td:first-child {
+		font-weight: 600;
+	}
+</style>
