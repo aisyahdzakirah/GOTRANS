@@ -20,7 +20,7 @@
 			<a href={resolve('/staff')}>Staf</a>
 		{/if}
 		{#if sesi.role === 'driver' || sesi.role === 'admin'}
-			<a href="/driver">Tugas</a>
+			<a href={resolve('/driver')}>Tugas</a>
 		{/if}
 		<a href={resolve('/pesan')}>Pesan</a>
 		<a href={resolve('/profil')}>Profil</a>
