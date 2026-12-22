@@ -16,6 +16,9 @@
 	{#if !sesi.siap}
 		<span>Memeriksa login…</span>
 	{:else if sesi.user}
+		{#if sesi.role === 'admin'}
+			<a href={resolve('/admin')}>Admin</a>
+		{/if}
 		{#if sesi.role === 'staf' || sesi.role === 'admin'}
 			<a href={resolve('/staff')}>Staf</a>
 		{/if}
