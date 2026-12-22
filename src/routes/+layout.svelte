@@ -22,6 +22,7 @@
 		{#if sesi.role === 'driver' || sesi.role === 'admin'}
 			<a href={resolve('/driver')}>Tugas</a>
 		{/if}
+		<a href={resolve('/riwayat')}>Riwayat</a>
 		<a href={resolve('/pesan')}>Pesan</a>
 		<a href={resolve('/profil')}>Profil</a>
 		<span>Halo, {sesi.user.user_metadata.full_name ?? sesi.user.email}</span>
