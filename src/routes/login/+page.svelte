@@ -49,7 +49,7 @@
 		<div class="kartu">
 			<img class="logo" src="/logo-unida.png" alt="Logo UNIDA Gontor" />
 			<h1>Transportasi UNIDA</h1>
-			<p class="sub">Universitas Darussalam Gontor</p>
+			<p class="sub">Sistem Manajemen Transportasi</p>
 
 			<button class="google" onclick={masuk} disabled={memproses}>
 				<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true">
@@ -147,7 +147,7 @@
 		box-shadow: 0 20px 50px rgba(11, 61, 145, 0.12);
 	}
 	.logo {
-		width: 110px;
+		width: 130px;
 		height: auto;
 		margin-bottom: 0.6rem;
 	}
