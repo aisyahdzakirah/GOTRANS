@@ -1,161 +1,191 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { supabase } from '../lib/supabase';
+	import { resolve } from '$app/paths';
+	import { sesi } from '../lib/sesi.svelte';
+	import { fotoKendaraan } from '../lib/kendaraan';
+	import Banner from '../lib/komponen/Banner.svelte';
+	import PengingatPesanan from '../lib/komponen/PengingatPesanan.svelte';
+	import RingkasanStaf from '../lib/komponen/RingkasanStaf.svelte';
+
+	// Nama panggilan: kata pertama dari nama, atau bagian depan email bila nama belum diisi
+	let panggilan = $derived(
+		sesi.nama.includes('@') ? sesi.nama.split('@')[0] : sesi.nama.split(' ')[0]
+	);
+
+	let staf = $derived(sesi.role === 'staf' || sesi.role === 'admin');
 
 	const jenis = ['APV & LGX Travello', 'Elf', 'Innova Reborn', 'Pickup'];
 
-	type BarisTarif = {
-		harga: number;
-		tujuan: { nama: string };
-		jenis_kendaraan: { nama: string };
-	};
-
-	let tarif = $state<Record<string, Record<string, number>>>({});
-	let pesanError = $state('');
-	let dimuat = $state(false);
-	let cari = $state('');
-
-	let baris = $derived(
-		Object.entries(tarif)
-			.filter(([tujuan]) => tujuan.toLowerCase().includes(cari.toLowerCase()))
-			.sort((a, b) => a[0].localeCompare(b[0]))
-	);
-
-	onMount(async () => {
-		const { data, error } = await supabase
-			.from('tarif')
-			.select('harga, tujuan(nama), jenis_kendaraan(nama)');
-
-		if (error) {
-			pesanError = error.message;
-			return;
+	const langkah = [
+		{
+			judul: 'Masuk dan lengkapi profil',
+			isi: 'Masuk dengan email atau akun Google, lalu lengkapi profil (nama, NIM, nomor HP).'
+		},
+		{
+			judul: 'Ajukan pemesanan',
+			isi: 'Pilih kendaraan dan tujuan, isi jadwal, lalu unggah izin DKP.'
+		},
+		{
+			judul: 'Pantau statusnya',
+			isi: 'Staf memverifikasi pengajuanmu. Statusnya bisa dilihat langsung di Riwayat.'
 		}
-
-		const hasil: Record<string, Record<string, number>> = {};
-		for (const t of (data ?? []) as unknown as BarisTarif[]) {
-			const tujuan = t.tujuan.nama;
-			if (!hasil[tujuan]) hasil[tujuan] = {};
-			hasil[tujuan][t.jenis_kendaraan.nama] = t.harga;
-		}
-		tarif = hasil;
-		dimuat = true;
-	});
-
-	const rupiah = (n?: number) => (n ? 'Rp' + n.toLocaleString('id-ID') : '-');
+	];
 </script>
 
-<svelte:head>
-	<title>GOTRANS · Transportasi UNIDA Gontor</title>
-</svelte:head>
+<svelte:head><title>GOTRANS · Transportasi UNIDA Gontor</title></svelte:head>
 
-<header>
-	<div class="isi">
-		<span class="logo">GOTRANS</span>
-		<span>Transportasi UNIDA Gontor</span>
-	</div>
-</header>
+<Banner
+	judul={panggilan ? `Selamat datang, ${panggilan}` : 'Selamat Datang'}
+	sub={staf
+		? 'Ringkasan pengajuan transportasi yang perlu Anda proses'
+		: 'Solusi mobilitas cerdas untuk seluruh civitas akademika UNIDA'}
+/>
 
-<main>
-	<h1>Daftar tarif kendaraan</h1>
-	<p class="ket">Tarif belum termasuk tol. Tanda "-" berarti kendaraan tidak tersedia.</p>
+<main class="wrap naik">
+	{#if staf}
+		<RingkasanStaf />
+	{:else}
+		<section class="kartu">
+			<h2>Pengingat pesanan</h2>
+			<PengingatPesanan />
+		</section>
 
-	<input type="search" placeholder="Cari tujuan, misalnya Madiun" bind:value={cari} />
+		<section class="kartu intro">
+			<div>
+				<h2>Unit Transportasi UNIDA</h2>
+				<p class="redup">
+					Ajukan peminjaman kendaraan kampus dari mana saja, unggah izin DKP, dan pantau statusnya
+					langsung di web. Tidak perlu lagi mengirim pesan berulang atau datang ke kantor.
+				</p>
+				<div class="baris-aksi">
+					<a class="btn btn-aksen" href={resolve('/pesan')}>Ajukan sekarang</a>
+					<a class="btn btn-garis" href={resolve('/riwayat')}>Lihat riwayat</a>
+				</div>
+			</div>
+			<img src="/kendaraan-elf-panjang.jpg" alt="Elf kendaraan UNIDA" />
+		</section>
 
-	{#if pesanError}<p class="error">Error: {pesanError}</p>{/if}
-	{#if dimuat && baris.length === 0}<p class="ket">Tujuan tidak ditemukan.</p>{/if}
-
-	<div class="tabel">
-		<table>
-			<thead>
-				<tr>
-					<th>Tujuan</th>
-					{#each jenis as j (j)}<th>{j}</th>{/each}
-				</tr>
-			</thead>
-			<tbody>
-				{#each baris as [tujuan, harga] (tujuan)}
-					<tr>
-						<td>{tujuan}</td>
-						{#each jenis as j (j)}<td>{rupiah(harga[j])}</td>{/each}
-					</tr>
+		<section class="kartu">
+			<h2>Pilih kategori kendaraan</h2>
+			<div class="armada">
+				{#each jenis as j (j)}
+					<article>
+						<div class="foto">
+							{#each fotoKendaraan[j] ?? [] as f (f)}<img src={f} alt={j} loading="lazy" />{/each}
+						</div>
+						<h3>{j}</h3>
+						<a
+							class="btn btn-garis btn-kecil"
+							href={resolve(`/tarif?jenis=${encodeURIComponent(j)}`)}
+						>
+							Lihat tarif
+						</a>
+					</article>
 				{/each}
-			</tbody>
-		</table>
-	</div>
+			</div>
+		</section>
+
+		<section class="kartu">
+			<h2>Cara memesan</h2>
+			<ol class="langkah">
+				{#each langkah as l (l.judul)}
+					<li>
+						<strong>{l.judul}</strong>
+						<span class="redup">{l.isi}</span>
+					</li>
+				{/each}
+			</ol>
+		</section>
+	{/if}
 </main>
 
 <style>
-	:global(body) {
-		margin: 0;
-		font-family: system-ui, sans-serif;
-		background: #eef4fb;
-		color: #0f2a4a;
-	}
-	header {
-		background: #0b3d91;
-		color: white;
-	}
-	.isi {
-		max-width: 900px;
-		margin: auto;
-		padding: 0.9rem 1rem;
-		display: flex;
-		gap: 1rem;
+	.intro {
+		display: grid;
+		grid-template-columns: 1.2fr 1fr;
+		gap: 1.5rem;
 		align-items: center;
-		flex-wrap: wrap;
 	}
-	.logo {
-		font-weight: 800;
-		font-size: 1.3rem;
-		color: #f2b90f;
+	.intro img {
+		width: 100%;
+		height: auto;
+		mix-blend-mode: multiply;
 	}
-	main {
-		max-width: 900px;
-		margin: auto;
-		padding: 1.5rem 1rem 3rem;
+	.armada {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+		gap: 1rem;
 	}
-	h1 {
+	.armada article {
+		border: 1.5px solid var(--garis);
+		border-radius: 14px;
+		padding: 0.8rem;
+		text-align: center;
+		transition:
+			border-color 0.15s,
+			box-shadow 0.15s;
+	}
+	.armada article:hover {
+		border-color: var(--biru);
+		box-shadow: 0 8px 20px rgba(11, 61, 145, 0.12);
+	}
+	.foto {
+		display: flex;
+		gap: 0.3rem;
+		height: 110px;
+		align-items: center;
+		justify-content: center;
+		margin-bottom: 0.4rem;
+	}
+	.foto img {
+		max-width: 100%;
+		max-height: 100%;
+		flex: 1;
+		min-width: 0;
+		object-fit: contain;
+		mix-blend-mode: multiply;
+	}
+	h3 {
+		font-size: 0.95rem;
+		margin-bottom: 0.5rem;
+	}
+	.langkah {
+		list-style: none;
 		margin: 0;
+		padding: 0;
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+		gap: 1rem;
+		counter-reset: nomor;
 	}
-	.ket {
-		color: #5a6f89;
+	.langkah li {
+		counter-increment: nomor;
+		display: grid;
+		gap: 0.2rem;
+		padding-left: 3rem;
+		position: relative;
 	}
-	input {
-		width: 100%;
-		padding: 0.7rem;
-		font-size: 1rem;
-		border: 1px solid #c7d7ea;
-		border-radius: 8px;
-		margin: 0.5rem 0 1rem;
-		box-sizing: border-box;
+	.langkah li::before {
+		content: counter(nomor);
+		position: absolute;
+		left: 0;
+		top: 0;
+		width: 2.2rem;
+		height: 2.2rem;
+		border-radius: 50%;
+		background: var(--navy);
+		color: #fff;
+		display: grid;
+		place-items: center;
+		font-weight: 700;
 	}
-	.error {
-		color: #b3261e;
+	@media (max-width: 720px) {
+		.intro {
+			grid-template-columns: 1fr;
+		}
 	}
-	.tabel {
-		overflow-x: auto;
-		background: white;
-		border: 1px solid #c7d7ea;
-		border-radius: 8px;
-	}
-	table {
-		width: 100%;
-		border-collapse: collapse;
-	}
-	th,
-	td {
-		padding: 0.6rem 0.8rem;
-		text-align: left;
-		white-space: nowrap;
-	}
-	th {
-		background: #0b3d91;
-		color: white;
-	}
-	tbody tr:nth-child(even) {
-		background: #eef4fb;
-	}
-	td:first-child {
-		font-weight: 600;
+	@media (prefers-reduced-motion: reduce) {
+		.armada article {
+			transition: none;
+		}
 	}
 </style>

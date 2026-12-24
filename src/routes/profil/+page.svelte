@@ -1,14 +1,21 @@
 <script lang="ts">
 	import { supabase } from '../../lib/supabase';
 	import { sesi } from '../../lib/sesi.svelte';
-	import { resolve } from '$app/paths';
+	import Banner from '../../lib/komponen/Banner.svelte';
+
 	let nama = $state('');
 	let nim = $state('');
 	let noHp = $state('');
 	let prodi = $state('');
 	let semester = $state('');
+	let jabatan = $state('');
 	let pesan = $state('');
+	let berhasil = $state(false);
 	let menyimpan = $state(false);
+
+	// Kolom yang ditampilkan mengikuti peran: NIM hanya untuk mahasiswa, jabatan untuk staf dan admin
+	let mahasiswa = $derived(sesi.role === 'mahasiswa');
+	let perluJabatan = $derived(sesi.role === 'staf' || sesi.role === 'admin');
 
 	// Begitu user terdeteksi login, isi form dengan data profilnya
 	$effect(() => {
@@ -17,7 +24,7 @@
 
 		supabase
 			.from('profiles')
-			.select('nama, nim, no_hp, prodi, semester')
+			.select('nama, nim, no_hp, prodi, semester, jabatan')
 			.eq('id', user.id)
 			.single()
 			.then(({ data }) => {
@@ -27,29 +34,34 @@
 				noHp = data.no_hp ?? '';
 				prodi = data.prodi ?? '';
 				semester = data.semester ? String(data.semester) : '';
+				jabatan = data.jabatan ?? '';
 			});
 	});
 
 	async function simpan(e: SubmitEvent) {
 		e.preventDefault();
 		if (!sesi.user) return;
+		berhasil = false;
 
-		if (!nama.trim() || !nim.trim() || !noHp.trim()) {
-			pesan = 'Nama, NIM, dan nomor HP wajib diisi.';
+		if (!nama.trim() || !noHp.trim() || (mahasiswa && !nim.trim())) {
+			pesan = mahasiswa ? 'Nama, NIM, dan nomor HP wajib diisi.' : 'Nama dan nomor HP wajib diisi.';
+			return;
+		}
+		if (perluJabatan && !jabatan.trim()) {
+			pesan = 'Jabatan di bagian transportasi wajib diisi.';
 			return;
 		}
 
+		const data: Record<string, unknown> = { nama: nama.trim(), no_hp: noHp.trim() };
+		if (mahasiswa) {
+			data.nim = nim.trim();
+			data.prodi = prodi.trim() || null;
+			data.semester = semester ? Number(semester) : null;
+		}
+		if (perluJabatan) data.jabatan = jabatan.trim();
+
 		menyimpan = true;
-		const { error } = await supabase
-			.from('profiles')
-			.update({
-				nama: nama.trim(),
-				nim: nim.trim(),
-				no_hp: noHp.trim(),
-				prodi: prodi.trim() || null,
-				semester: semester ? Number(semester) : null
-			})
-			.eq('id', sesi.user.id);
+		const { error } = await supabase.from('profiles').update(data).eq('id', sesi.user.id);
 		menyimpan = false;
 
 		if (error) {
@@ -59,72 +71,60 @@
 					: 'Gagal menyimpan: ' + error.message;
 		} else {
 			pesan = 'Profil tersimpan.';
+			berhasil = true;
+			sesi.nama = nama.trim();
 		}
 	}
 </script>
 
-<main>
-	<a href={resolve('/')}>← Kembali</a>
-	<h1>Profil</h1>
+<svelte:head><title>Profil · Transportasi UNIDA Gontor</title></svelte:head>
 
-	{#if !sesi.siap}
-		<p>Memeriksa login…</p>
-	{:else if !sesi.user}
-		<p>Silakan masuk dengan Google dulu untuk mengisi profil.</p>
-	{:else}
-		<p class="ket">Nama, NIM, dan nomor HP wajib diisi sebelum kamu bisa memesan kendaraan.</p>
+<Banner judul="Profil Saya" sub="Data ini dipakai staf untuk menghubungi Anda" />
 
-		<form onsubmit={simpan}>
+<main class="wrap naik">
+	<section class="kartu form-kartu">
+		<p class="redup">
+			{#if mahasiswa}
+				Nama, NIM, dan nomor HP wajib diisi sebelum Anda dapat mengajukan peminjaman kendaraan.
+			{:else if perluJabatan}
+				Nama dan jabatan wajib diisi sebelum Anda dapat memverifikasi pengajuan.
+			{:else}
+				Nama dan nomor HP wajib diisi.
+			{/if}
+		</p>
+
+		<form class="grid" onsubmit={simpan}>
 			<label>Nama lengkap <input bind:value={nama} required /></label>
-			<label>NIM <input bind:value={nim} required /></label>
+			{#if mahasiswa}
+				<label>NIM <input bind:value={nim} required /></label>
+			{/if}
+			{#if perluJabatan}
+				<label>
+					Jabatan di bagian transportasi
+					<input bind:value={jabatan} placeholder="Contoh: Koordinator Transportasi" required />
+				</label>
+			{/if}
 			<label>Nomor HP <input type="tel" bind:value={noHp} required /></label>
-			<label>Program studi <input bind:value={prodi} /></label>
-			<label>Semester <input type="number" min="1" max="14" bind:value={semester} /></label>
-			<button type="submit" disabled={menyimpan}>
+			{#if mahasiswa}
+				<div class="dua">
+					<label>Program studi <input bind:value={prodi} /></label>
+					<label>Semester <input type="number" min="1" max="14" bind:value={semester} /></label>
+				</div>
+			{/if}
+
+			{#if pesan}
+				<p class={berhasil ? 'sukses' : 'galat'} role="status">{pesan}</p>
+			{/if}
+			<button class="btn" type="submit" disabled={menyimpan}>
 				{menyimpan ? 'Menyimpan…' : 'Simpan profil'}
 			</button>
-			{#if pesan}<p class="pesan">{pesan}</p>{/if}
 		</form>
-	{/if}
+	</section>
 </main>
 
 <style>
-	main {
-		max-width: 520px;
-		margin: auto;
-		padding: 1.5rem 1rem 3rem;
-		color: #0f2a4a;
-	}
-	.ket {
-		color: #5a6f89;
-	}
-	form {
-		display: grid;
-		gap: 1rem;
-		margin-top: 1rem;
-	}
-	label {
-		display: grid;
-		gap: 0.3rem;
-		font-weight: 600;
-	}
-	input {
-		padding: 0.6rem;
-		font-size: 1rem;
-		border: 1px solid #c7d7ea;
-		border-radius: 8px;
-	}
-	button {
-		background: #0b3d91;
-		color: white;
-		border: 0;
-		border-radius: 8px;
-		padding: 0.7rem;
-		font: inherit;
-		cursor: pointer;
-	}
-	.pesan {
-		margin: 0;
-		font-weight: 600;
+	.form-kartu {
+		max-width: 560px;
+		margin-inline: auto;
 	}
 </style>

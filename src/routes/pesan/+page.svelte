@@ -1,22 +1,34 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { supabase } from '../../lib/supabase';
 	import { sesi } from '../../lib/sesi.svelte';
+	import { rupiah } from '../../lib/format';
+	import Banner from '../../lib/komponen/Banner.svelte';
+	import {
+		ajukanPemesanan,
+		muatPilihanForm,
+		profilSiapMemesan,
+		type Pilihan,
+		type TarifBaris
+	} from '../../lib/layanan/pemesanan';
 
-	type Pilihan = { id: number; nama: string };
-	type Tarif = { tujuan_id: number; jenis_id: number; harga: number };
+	// Tanggal hari ini menurut jam perangkat, untuk batas minimal pilihan tanggal
+	const hariIni = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
+		.toISOString()
+		.slice(0, 10);
 
 	let jenisList = $state<Pilihan[]>([]);
 	let tujuanList = $state<Pilihan[]>([]);
-	let tarifList = $state<Tarif[]>([]);
+	let tarifList = $state<TarifBaris[]>([]);
 	let profilLengkap = $state<boolean | null>(null);
 
 	let jenisId = $state('');
 	let tujuanId = $state('');
 	let tujuanLain = $state('');
 	let jumlah = $state('');
-	let berangkat = $state('');
-	let kembali = $state('');
+	let tglBerangkat = $state('');
+	let jamBerangkat = $state('08:00');
+	let tglKembali = $state('');
+	let jamKembali = $state('17:00');
 	let keperluan = $state('');
 	let file = $state<File | null>(null);
 
@@ -24,49 +36,52 @@
 	let mengirim = $state(false);
 	let terkirim = $state(false);
 
+	let boleh = $derived(sesi.role === 'mahasiswa' || sesi.role === 'admin');
+
 	// Estimasi tarif muncul otomatis begitu tujuan dan kendaraan dipilih
 	let estimasi = $derived(
 		tarifList.find((t) => t.tujuan_id === Number(tujuanId) && t.jenis_id === Number(jenisId))?.harga
 	);
 
-	// Data pilihan diambil sekali saat halaman dibuka
 	$effect(() => {
-		supabase
-			.from('jenis_kendaraan')
-			.select('id, nama')
-			.order('id')
-			.then(({ data }) => (jenisList = data ?? []));
-		supabase
-			.from('tujuan')
-			.select('id, nama')
-			.order('nama')
-			.then(({ data }) => (tujuanList = data ?? []));
-		supabase
-			.from('tarif')
-			.select('tujuan_id, jenis_id, harga')
-			.then(({ data }) => (tarifList = data ?? []));
+		muatPilihanForm()
+			.then((p) => {
+				jenisList = p.jenis;
+				tujuanList = p.tujuan;
+				tarifList = p.tarif;
+			})
+			.catch((e) => (pesan = 'Pilihan belum dapat dimuat: ' + e.message));
 	});
 
-	// Cek apakah profil user sudah lengkap
 	$effect(() => {
 		const user = sesi.user;
 		if (!user) return;
-		supabase
-			.from('profiles')
-			.select('nama, nim, no_hp')
-			.eq('id', user.id)
-			.single()
-			.then(({ data }) => {
-				profilLengkap = !!(data?.nama && data?.nim && data?.no_hp);
-			});
+		profilSiapMemesan(user.id, sesi.role)
+			.then((ok) => (profilLengkap = ok))
+			.catch(() => (profilLengkap = false));
 	});
+
+	// Tanggal kembali otomatis mengikuti tanggal berangkat bila belum diisi
+	function setelahBerangkat() {
+		if (!tglKembali || tglKembali < tglBerangkat) tglKembali = tglBerangkat;
+	}
+
+	function ulangi() {
+		jenisId = tujuanId = tujuanLain = jumlah = keperluan = '';
+		tglBerangkat = tglKembali = '';
+		jamBerangkat = '08:00';
+		jamKembali = '17:00';
+		file = null;
+		pesan = '';
+		terkirim = false;
+	}
 
 	async function kirim(e: SubmitEvent) {
 		e.preventDefault();
 		if (!sesi.user) return;
 		pesan = '';
 
-		if (!jenisId || !jumlah || !berangkat || !kembali || !keperluan.trim()) {
+		if (!jenisId || !jumlah || !tglBerangkat || !tglKembali || !keperluan.trim()) {
 			pesan = 'Lengkapi semua kolom yang wajib.';
 			return;
 		}
@@ -74,8 +89,14 @@
 			pesan = 'Pilih tujuan, atau tulis tujuan lain.';
 			return;
 		}
-		if (new Date(kembali) < new Date(berangkat)) {
-			pesan = 'Tanggal kembali tidak boleh sebelum tanggal berangkat.';
+		const berangkat = new Date(`${tglBerangkat}T${jamBerangkat || '08:00'}`);
+		const kembali = new Date(`${tglKembali}T${jamKembali || '17:00'}`);
+		if (berangkat < new Date()) {
+			pesan = 'Waktu berangkat sudah lewat. Pilih jadwal yang akan datang.';
+			return;
+		}
+		if (kembali < berangkat) {
+			pesan = 'Waktu kembali tidak boleh sebelum waktu berangkat.';
 			return;
 		}
 		if (!file) {
@@ -92,164 +113,189 @@
 		}
 
 		mengirim = true;
-
-		// 1. Unggah izin DKP ke Storage (folder per user)
-		const path = `${sesi.user.id}/${Date.now()}-${file.name.replace(/[^\w.-]/g, '_')}`;
-		const unggah = await supabase.storage.from('dokumen').upload(path, file);
-		if (unggah.error) {
-			pesan = 'Izin DKP gagal diunggah: ' + unggah.error.message;
-			mengirim = false;
-			return;
+		try {
+			await ajukanPemesanan(
+				sesi.user.id,
+				{
+					jenisId: Number(jenisId),
+					tujuanId: tujuanId ? Number(tujuanId) : null,
+					tujuanLain: tujuanLain.trim() || null,
+					jumlah: Number(jumlah),
+					berangkat,
+					kembali,
+					keperluan: keperluan.trim(),
+					estimasi: estimasi ?? null
+				},
+				file
+			);
+			terkirim = true;
+		} catch (err) {
+			pesan = err instanceof Error ? err.message : 'Pengajuan gagal dikirim.';
 		}
-
-		// 2. Simpan pemesanan
-		const { data, error } = await supabase
-			.from('pemesanan')
-			.insert({
-				mahasiswa_id: sesi.user.id,
-				jenis_id: Number(jenisId),
-				tujuan_id: tujuanId ? Number(tujuanId) : null,
-				tujuan_lain: tujuanLain.trim() || null,
-				keperluan: keperluan.trim(),
-				jumlah_penumpang: Number(jumlah),
-				tgl_berangkat: new Date(berangkat).toISOString(),
-				tgl_kembali: new Date(kembali).toISOString()
-			})
-			.select('id')
-			.single();
-
-		if (error || !data) {
-			pesan = 'Pemesanan gagal disimpan: ' + (error?.message ?? 'tidak diketahui');
-			mengirim = false;
-			return;
-		}
-
-		// 3. Catat dokumennya, terhubung ke pemesanan tadi
-		await supabase
-			.from('dokumen')
-			.insert({ pemesanan_id: data.id, jenis: 'izin_dkp', file_path: path });
-
 		mengirim = false;
-		terkirim = true;
 	}
-
-	const rupiah = (n: number) => 'Rp' + n.toLocaleString('id-ID');
 </script>
 
-<main>
-	<a href={resolve('/')}>← Kembali</a>
-	<h1>Pesan kendaraan</h1>
+<svelte:head><title>Pengajuan · Transportasi UNIDA Gontor</title></svelte:head>
 
+<Banner judul="Pengajuan Kendaraan" sub="Isi data perjalanan dan unggah izin DKP" />
+
+<main class="wrap naik">
 	{#if !sesi.siap}
-		<p>Memeriksa login…</p>
-	{:else if !sesi.user}
-		<p>Silakan masuk dengan Google dulu untuk memesan.</p>
+		<div class="kartu"><p class="redup">Memuat…</p></div>
+	{:else if !boleh}
+		<div class="kartu"><p class="galat">Pengajuan kendaraan hanya untuk mahasiswa.</p></div>
 	{:else if profilLengkap === false}
-		<p>
-			Lengkapi profilmu dulu (nama, NIM, nomor HP) di
-			<a href={resolve('/profil')}>halaman Profil</a>.
-		</p>
+		<div class="kartu">
+			<h2>Lengkapi profil Anda dulu</h2>
+			<p class="redup">
+				Staf perlu data diri Anda untuk menghubungi dan memverifikasi pengajuan.
+				{sesi.role === 'mahasiswa' ? 'Nama, NIM, dan nomor HP' : 'Nama dan nomor HP'} wajib diisi.
+			</p>
+			<a class="btn btn-aksen" href={resolve('/profil')}>Lengkapi profil</a>
+		</div>
 	{:else if terkirim}
-		<p class="ok">Pengajuan terkirim. Staf transportasi akan memeriksa izin DKP-mu.</p>
+		<div class="kartu">
+			<h2>Pengajuan terkirim</h2>
+			<p class="sukses" role="status">
+				Staf transportasi akan memeriksa izin DKP Anda. Statusnya dapat dipantau di beranda dan
+				halaman Riwayat.
+			</p>
+			<div class="baris-aksi">
+				<a class="btn btn-aksen" href={resolve('/riwayat')}>Lihat riwayat</a>
+				<button class="btn btn-garis" onclick={ulangi}>Ajukan lagi</button>
+			</div>
+		</div>
 	{:else}
-		<form onsubmit={kirim}>
-			<label>
-				Jenis kendaraan
-				<select bind:value={jenisId} required>
-					<option value="">Pilih jenis</option>
-					{#each jenisList as j (j.id)}<option value={String(j.id)}>{j.nama}</option>{/each}
-				</select>
-			</label>
+		<form class="kartu grid" onsubmit={kirim}>
+			<section class="bagian">
+				<h3>1. Kendaraan dan tujuan</h3>
+				<div class="dua">
+					<label>
+						Jenis kendaraan
+						<select bind:value={jenisId} required>
+							<option value="">Pilih jenis</option>
+							{#each jenisList as j (j.id)}<option value={String(j.id)}>{j.nama}</option>{/each}
+						</select>
+					</label>
+					<label>
+						Jumlah penumpang
+						<input type="number" min="1" bind:value={jumlah} required />
+					</label>
+				</div>
 
-			<label>
-				Tujuan
-				<select bind:value={tujuanId}>
-					<option value="">Tujuan lain (tulis di bawah)</option>
-					{#each tujuanList as t (t.id)}<option value={String(t.id)}>{t.nama}</option>{/each}
-				</select>
-			</label>
+				<label>
+					Tujuan
+					<select bind:value={tujuanId}>
+						<option value="">Tujuan lain (tulis di bawah)</option>
+						{#each tujuanList as t (t.id)}<option value={String(t.id)}>{t.nama}</option>{/each}
+					</select>
+				</label>
+				{#if !tujuanId}
+					<label>
+						Tujuan lain
+						<input bind:value={tujuanLain} placeholder="Tulis nama tempat tujuan" />
+					</label>
+				{/if}
 
-			{#if !tujuanId}
-				<label>Tujuan lain <input bind:value={tujuanLain} /></label>
-			{/if}
+				<div class="estimasi" class:ada={!!estimasi}>
+					{#if estimasi}
+						Estimasi tarif: <strong>{rupiah(estimasi)}</strong> (belum termasuk tol)
+					{:else if !tujuanId && jenisId}
+						Tarif untuk tujuan lain ditentukan oleh staf.
+					{:else}
+						Estimasi tarif muncul setelah jenis kendaraan dan tujuan dipilih.
+					{/if}
+				</div>
+			</section>
 
-			{#if estimasi}
-				<p class="estimasi">
-					Estimasi tarif: <strong>{rupiah(estimasi)}</strong> (belum termasuk tol)
-				</p>
-			{/if}
+			<section class="bagian">
+				<h3>2. Jadwal perjalanan</h3>
+				<div class="dua">
+					<label>
+						Tanggal berangkat
+						<input
+							type="date"
+							min={hariIni}
+							bind:value={tglBerangkat}
+							onchange={setelahBerangkat}
+							required
+						/>
+					</label>
+					<label>
+						Jam berangkat
+						<input type="time" bind:value={jamBerangkat} required />
+					</label>
+				</div>
+				<div class="dua">
+					<label>
+						Tanggal kembali
+						<input type="date" min={tglBerangkat || hariIni} bind:value={tglKembali} required />
+					</label>
+					<label>
+						Jam kembali
+						<input type="time" bind:value={jamKembali} required />
+					</label>
+				</div>
+				<label>
+					Keperluan
+					<textarea
+						rows="3"
+						bind:value={keperluan}
+						placeholder="Jelaskan tujuan dan kegiatan perjalanan"
+						required></textarea>
+				</label>
+			</section>
 
-			<label>Jumlah penumpang <input type="number" min="1" bind:value={jumlah} required /></label>
-			<label>Berangkat <input type="datetime-local" bind:value={berangkat} required /></label>
-			<label>Kembali <input type="datetime-local" bind:value={kembali} required /></label>
-			<label>Keperluan <textarea rows="3" bind:value={keperluan} required></textarea></label>
+			<section class="bagian">
+				<h3>3. Dokumen perizinan</h3>
+				<label>
+					Izin DKP (PDF, JPG, atau PNG, maksimal 5 MB)
+					<input
+						type="file"
+						accept=".pdf,.jpg,.jpeg,.png"
+						onchange={(e) => (file = e.currentTarget.files?.[0] ?? null)}
+						required
+					/>
+				</label>
+			</section>
 
-			<label>
-				Izin DKP (PDF, JPG, atau PNG, maksimal 5 MB)
-				<input
-					type="file"
-					accept=".pdf,.jpg,.jpeg,.png"
-					onchange={(e) => (file = e.currentTarget.files?.[0] ?? null)}
-					required
-				/>
-			</label>
+			{#if pesan}<p class="galat" role="alert">{pesan}</p>{/if}
 
-			<button type="submit" disabled={mengirim}>
-				{mengirim ? 'Mengirim…' : 'Kirim pemesanan'}
+			<button class="btn btn-aksen" type="submit" disabled={mengirim}>
+				{mengirim ? 'Mengirim…' : 'Kirim pengajuan'}
 			</button>
-			{#if pesan}<p class="error">{pesan}</p>{/if}
 		</form>
 	{/if}
 </main>
 
 <style>
-	main {
-		max-width: 560px;
-		margin: auto;
-		padding: 1.5rem 1rem 3rem;
-		color: #0f2a4a;
+	form.kartu {
+		max-width: 680px;
+		margin-inline: auto;
+		gap: 1.4rem;
 	}
-	form {
+	.bagian {
 		display: grid;
-		gap: 1rem;
-		margin-top: 1rem;
+		gap: 0.9rem;
 	}
-	label {
-		display: grid;
-		gap: 0.3rem;
-		font-weight: 600;
-	}
-	input,
-	select,
-	textarea {
-		padding: 0.6rem;
-		font: inherit;
-		border: 1px solid #c7d7ea;
-		border-radius: 8px;
-	}
-	button {
-		background: #0b3d91;
-		color: white;
-		border: 0;
-		border-radius: 8px;
-		padding: 0.7rem;
-		font: inherit;
-		cursor: pointer;
+	.bagian h3 {
+		margin: 0;
+		font-size: 1rem;
+		color: var(--navy);
+		padding-bottom: 0.4rem;
+		border-bottom: 1px solid var(--garis);
 	}
 	.estimasi {
-		background: #dbe7f7;
-		padding: 0.6rem 0.8rem;
-		border-radius: 8px;
-		margin: 0;
+		padding: 0.7rem 0.9rem;
+		border-radius: 10px;
+		background: #f3f6fb;
+		color: var(--redup);
+		font-size: 0.9rem;
 	}
-	.error {
-		color: #b3261e;
-		margin: 0;
-	}
-	.ok {
-		background: #e4f2ea;
-		color: #1f7a4d;
-		padding: 0.8rem;
-		border-radius: 8px;
+	.estimasi.ada {
+		background: var(--biru-muda);
+		color: var(--navy);
+		font-size: 1rem;
 	}
 </style>
