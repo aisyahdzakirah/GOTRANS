@@ -42,7 +42,12 @@ export async function mulaiSesi() {
 export function masukGoogle() {
 	return supabase.auth.signInWithOAuth({
 		provider: 'google',
-		options: { redirectTo: location.origin }
+		options: {
+			redirectTo: location.origin,
+			// Google selalu menampilkan pilihan akun, jadi banyak orang bisa
+			// bergantian masuk di perangkat yang sama
+			queryParams: { prompt: 'select_account' }
+		}
 	});
 }
 
